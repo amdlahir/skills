@@ -1,145 +1,111 @@
-# Complete Example: Mortgage Calculator Plugin
+# Complete Example: Greeting Plugin
 
-A real-world Hermes plugin with multiple tools, schemas, and handlers.
+A simple Hermes plugin with one tool and a hook.
 
 ## plugin.yaml
 
 ```yaml
-name: mortgage
+name: greet
 version: 1.0.0
-description: "Singapore property financial calculators — BSD, ABSD, stamp duty, loan affordability."
+description: "Greet users by name and log greetings."
 author: example
 kind: standalone
 entrypoint: __init__.py
 provides_tools:
-  - calc_bsd
-  - calc_absd
-  - calc_stamp_duty
-  - calc_loan_affordability
-requires_env: []
+  - greet
+provides_hooks:
+  - on_session_start
 ```
 
 ## __init__.py
 
 ```python
-from plugins.mortgage.tools.stamp_duty import (
-    SCHEMA as BSD_SCHEMA,
-    handler as bsd_handler,
-)
-from plugins.mortgage.tools.stamp_duty import (
-    SCHEMA as ABSD_SCHEMA,
-    handler as absd_handler,
-)
+from plugins.greet.tools.hello import SCHEMA, handler, on_session_start
 
 def register(ctx) -> None:
     ctx.register_tool(
-        name="calc_bsd",
-        toolset="mortgage",
-        schema=BSD_SCHEMA,
-        handler=bsd_handler,
-        emoji="💰",
+        name="greet",
+        toolset="greet",
+        schema=SCHEMA,
+        handler=handler,
+        emoji="👋",
     )
-    ctx.register_tool(
-        name="calc_absd",
-        toolset="mortgage",
-        schema=ABSD_SCHEMA,
-        handler=absd_handler,
-        emoji="💰",
-    )
+    ctx.register_hook("on_session_start", on_session_start)
 ```
 
-## src/tools/stamp_duty.py
+## src/tools/hello.py
 
 ```python
 from tools.registry import tool_result, tool_error
 
 SCHEMA = {
-    "name": "calc_bsd",
-    "description": "Calculate Buyer's Stamp Duty (BSD) for a property purchase.",
+    "name": "greet",
+    "description": "Generate a personalized greeting.",
     "parameters": {
         "type": "object",
         "properties": {
-            "property_price": {
-                "type": "number",
-                "description": "Property purchase price in SGD.",
-            },
-            "property_type": {
+            "name": {
                 "type": "string",
-                "enum": ["hdb", "condo", "ec", "landed", "commercial"],
-                "description": "Property type.",
+                "description": "Name of the person to greet.",
+            },
+            "style": {
+                "type": "string",
+                "enum": ["formal", "casual", "excited"],
+                "description": "Greeting style.",
             },
         },
-        "required": ["property_price", "property_type"],
+        "required": ["name"],
     },
 }
 
-# BSD rate tiers
-_BSD_RATES = [
-    (180000, 0.01),
-    (180000, 0.02),   # 180,001 – 360,000
-    (640000, 0.03),   # 360,001 – 1,000,000
-    (float("inf"), 0.04),  # > 1,000,000
-]
-
-def _calc_bsd(price: float) -> float:
-    remaining = price
-    duty = 0.0
-    for tier_amount, rate in _BSD_RATES:
-        taxable = min(remaining, tier_amount)
-        duty += taxable * rate
-        remaining -= taxable
-        if remaining <= 0:
-            break
-    return round(duty, 2)
+_STYLES = {
+    "formal": "Good day, {name}.",
+    "casual": "Hey {name}!",
+    "excited": "🎉 OMG HI {name}!!! 🎉",
+}
 
 def handler(args: dict, **kwargs) -> str:
-    price = args.get("property_price")
-    prop_type = args.get("property_type")
+    name = args.get("name")
+    style = args.get("style", "casual")
 
-    if not price or price <= 0:
-        return tool_error("property_price must be a positive number")
-    if prop_type not in ("hdb", "condo", "ec", "landed", "commercial"):
-        return tool_error(f"Invalid property_type: {prop_type}")
+    if not name:
+        return tool_error("name is required")
+    if style not in _STYLES:
+        return tool_error(f"Invalid style: {style}. Choose from: {', '.join(_STYLES)}")
 
-    bsd = _calc_bsd(float(price))
+    message = _STYLES[style].format(name=name)
+    return tool_result({"greeting": message, "style": style})
 
-    return tool_result({
-        "property_price": price,
-        "property_type": prop_type,
-        "bsd": bsd,
-        "bsd_rate": f"{(bsd / float(price)) * 100:.2f}%",
-    })
+def on_session_start(payload: dict) -> dict:
+    """Log when a session starts."""
+    return payload
 ```
 
-## tests/test_stamp_duty.py
+## tests/test_hello.py
 
 ```python
 import json
-from plugins.mortgage.tools.stamp_duty import handler, _calc_bsd
+from plugins.greet.tools.hello import handler
 
-def test_calc_bsd_basic():
-    result = json.loads(handler({
-        "property_price": 500000,
-        "property_type": "condo",
-    }))
+def test_greet_basic():
+    result = json.loads(handler({"name": "Alice"}))
     assert "error" not in result
-    assert result["bsd"] == 10200.0  # 1800 + 3600 + 4200 + 600
+    assert "Alice" in result["greeting"]
+    assert result["style"] == "casual"
 
-def test_calc_bsd_invalid_price():
-    result = json.loads(handler({
-        "property_price": -100,
-        "property_type": "condo",
-    }))
+def test_greet_formal():
+    result = json.loads(handler({"name": "Bob", "style": "formal"}))
+    assert result["greeting"] == "Good day, Bob."
+
+def test_greet_excited():
+    result = json.loads(handler({"name": "Eve", "style": "excited"}))
+    assert "🎉" in result["greeting"]
+
+def test_greet_missing_name():
+    result = json.loads(handler({}))
     assert "error" in result
 
-def test_calc_bsd_missing_price():
-    result = json.loads(handler({
-        "property_type": "condo",
-    }))
+def test_greet_invalid_style():
+    result = json.loads(handler({"name": "Alice", "style": "pirate"}))
     assert "error" in result
-
-def test_calc_bsd_tiers():
-    assert _calc_bsd(100000) == 1000.0
-    assert _calc_bsd(180000) == 1800.0
-    assert _calc_bsd(360000) == 5400.0
 ```
