@@ -6,7 +6,7 @@ Reusable agent skills — install individually.
 
 **Via skills.sh (Vercel):**
 ```bash
-npx skills add minuio/skills/create-hermes-plugin
+npx skills add amdlahir/skills/create-hermes-plugin
 ```
 
 **Via ClawHub (OpenClaw):**
